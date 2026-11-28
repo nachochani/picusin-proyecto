@@ -1,6 +1,6 @@
 
 import { useState, useEffect } from 'react'
-import axios from 'axios'
+import api from '../api'
 import { Link } from 'react-router-dom'
 import Navbar from '../components/Navbar'
 import ProductCard from '../components/ProductCard'
@@ -25,7 +25,7 @@ function Home() {
   ]
 
   useEffect(() => {
-    axios.get('http://127.0.0.1:8000/api/productos')
+    api.get('/api/productos')
       .then(response => {
         setProductos(
           response.data.filter(
@@ -41,7 +41,7 @@ function Home() {
       })
       .finally(() => setCargando(false))
 
-    axios.get('http://127.0.0.1:8000/api/subastas')
+    api.get('/api/subastas')
       .then(response => {
         setSubastas(
           response.data
@@ -206,13 +206,13 @@ function Home() {
           <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="mb-2 text-sm font-bold uppercase tracking-widest text-pink-500">
-                Recién llegados
+                Productos a pedido
               </p>
               <h2 className="text-2xl font-black sm:text-3xl">
-                ✦ Novedades de la semana
+                ✦ Novedades
               </h2>
               <p className="mt-2 text-sm text-slate-500">
-                Descubrí los últimos productos de la tienda.
+                Descubrí los productos disponibles para reservar
               </p>
             </div>
 
@@ -369,8 +369,8 @@ function Home() {
                 },
                 {
                   numero: '03',
-                  titulo: 'Coordiná el pago',
-                  texto: 'Seguí las indicaciones del negocio para coordinar la transferencia mediante Mercado Pago.'
+                  titulo: 'Realizá el pago',
+                  texto: 'Aboná tu compra o la seña del 10% de tu reserva y seguí el estado de tu operación desde tu cuenta.'
                 }
               ].map(paso => (
                 <div key={paso.numero} className="text-center">

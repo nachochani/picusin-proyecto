@@ -1,5 +1,12 @@
 
-import { createContext, useContext, useEffect, useState } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState
+} from 'react'
+
+import api from '../api'
 
 const CartContext = createContext()
 
@@ -7,33 +14,87 @@ const CART_KEY = 'picusin_cart'
 
 function obtenerCarritoGuardado() {
   try {
-    return JSON.parse(localStorage.getItem(CART_KEY)) || []
+    const carrito = JSON.parse(
+      localStorage.getItem(CART_KEY)
+    )
+
+    return Array.isArray(carrito) ? carrito : []
   } catch {
     return []
   }
 }
 
 export function CartProvider({ children }) {
-  const [carrito, setCarrito] = useState(obtenerCarritoGuardado)
+  const [carrito, setCarrito] = useState(
+    obtenerCarritoGuardado
+  )
 
   useEffect(() => {
-    localStorage.setItem(CART_KEY, JSON.stringify(carrito))
+    localStorage.setItem(
+      CART_KEY,
+      JSON.stringify(carrito)
+    )
   }, [carrito])
 
-  function agregarAlCarrito(producto) {
-    setCarrito((actual) => {
-      const existe = actual.some((item) => item.id === producto.id)
+  async function agregarAlCarrito(producto) {
+    if (!producto?.id) {
+      throw new Error('Producto no válido')
+    }
 
-      // Como el stock habitual es 1, no duplicamos el mismo producto.
+    // Consultar la disponibilidad actual del producto
+    const respuesta = await api.get(
+      `/api/productos/${producto.id}`
+    )
+
+    const productoActual = respuesta.data
+
+    if (productoActual.en_subasta) {
+      throw new Error(
+        'Este producto está participando en una subasta'
+      )
+    }
+
+    if (productoActual.bloqueado_por_subasta) {
+      throw new Error(
+        'Este producto está bloqueado por una subasta'
+      )
+    }
+
+    if (
+      productoActual.es_novedad ||
+      productoActual.es_preventa
+    ) {
+      throw new Error(
+        'Este producto únicamente admite reservas'
+      )
+    }
+
+    if (
+      productoActual.puede_comprar !== true ||
+      !productoActual.activo ||
+      productoActual.estado !== 'disponible' ||
+      productoActual.stock < 1
+    ) {
+      throw new Error(
+        'El producto ya no está disponible para comprar'
+      )
+    }
+
+    setCarrito(actual => {
+      const existe = actual.some(
+        item => item.id === productoActual.id
+      )
+
+      // No duplicar productos
       if (existe) return actual
 
       return [
         ...actual,
         {
-          id: producto.id,
-          nombre: producto.nombre,
-          precio: producto.precio,
-          imagen: producto.imagen,
+          id: productoActual.id,
+          nombre: productoActual.nombre,
+          precio: productoActual.precio,
+          imagen: productoActual.imagen,
           cantidad: 1
         }
       ]
@@ -41,8 +102,10 @@ export function CartProvider({ children }) {
   }
 
   function quitarDelCarrito(productoId) {
-    setCarrito((actual) =>
-      actual.filter((item) => item.id !== productoId)
+    setCarrito(actual =>
+      actual.filter(
+        item => item.id !== productoId
+      )
     )
   }
 
@@ -51,7 +114,8 @@ export function CartProvider({ children }) {
   }
 
   const total = carrito.reduce(
-    (acumulado, item) => acumulado + item.precio * item.cantidad,
+    (acumulado, item) =>
+      acumulado + item.precio * item.cantidad,
     0
   )
 
@@ -73,3 +137,4 @@ export function CartProvider({ children }) {
 export function useCart() {
   return useContext(CartContext)
 }
+
