@@ -1,9 +1,28 @@
 import { useEffect, useRef, useState } from 'react'
 import api from '../../api'
+import CuentaRegresiva, {
+  obtenerEstadoSubasta,
+  textosEstadoSubasta,
+  coloresEstadoSubasta
+} from '../CuentaRegresiva'
+
+import useConsultaPeriodica from '../../hooks/useConsultaPeriodica'
+import useReloj from '../../hooks/useReloj'
 
 function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
-  const [subastas, setSubastas] = useState([])
+  const {
+    datos: datosSubastas,
+    cargando: cargandoSubastas,
+    error: errorSubastas,
+    actualizar: cargarSubastas
+  } = useConsultaPeriodica('/api/subastas')
+
+  const subastas = datosSubastas ?? []
+  const reloj = useReloj()
   const [productosDisponibles, setProductosDisponibles] = useState([])
+  const [busquedaProducto, setBusquedaProducto] = useState('')
+  const [cargandoProductos, setCargandoProductos] = useState(false)
+  const [errorProductos, setErrorProductos] = useState(false)
 
   // Búsqueda y filtros
   const [busqueda, setBusqueda] = useState('')
@@ -21,36 +40,46 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
   const [nuevaFechaFin, setNuevaFechaFin] = useState('')
   const formularioExtenderRef = useRef(null)
 
-  const hoy = (() => {
-    const fecha = new Date()
-    const anio = fecha.getFullYear()
-    const mes = String(fecha.getMonth() + 1).padStart(2, '0')
-    const dia = String(fecha.getDate()).padStart(2, '0')
-    return `${anio}-${mes}-${dia}`
-  })()
+  const obtenerAhoraArgentina = () =>
+    new Date(Date.now() - 3 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 16)
 
-  // Cargar subastas
-  const cargarSubastas = async () => {
-    const respuesta = await api.get('/api/subastas')
-    setSubastas(respuesta.data)
-  }
+  const ahora = obtenerAhoraArgentina()
 
-  useEffect(() => {
-    cargarSubastas().catch(() =>
-      mostrarMensaje('Error al cargar las subastas', 'error')
-    )
-  }, [mostrarMensaje])
-
-  // Cargar productos cuando se abre el formulario
+  // Cargar únicamente productos aptos para subastar
   useEffect(() => {
     if (!mostrarFormularioSubasta) return
 
-    api.get('/admin/productos')
-      .then((respuesta) => setProductosDisponibles(respuesta.data))
-      .catch(() =>
-        mostrarMensaje('Error al cargar los productos disponibles', 'error')
-      )
-  }, [mostrarFormularioSubasta, mostrarMensaje])
+    let activo = true
+
+    setCargandoProductos(true)
+    setErrorProductos(false)
+    setProductosDisponibles([])
+    setBusquedaProducto('')
+    setProductoSubasta('')
+
+    api.get('/api/subastas/productos-disponibles')
+      .then((respuesta) => {
+        if (activo) {
+          setProductosDisponibles(respuesta.data)
+        }
+      })
+      .catch(() => {
+        if (activo) {
+          setErrorProductos(true)
+        }
+      })
+      .finally(() => {
+        if (activo) {
+          setCargandoProductos(false)
+        }
+      })
+
+    return () => {
+      activo = false
+    }
+  }, [mostrarFormularioSubasta])
 
   // Validar creación
   const validarSubasta = () => {
@@ -59,34 +88,52 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
       return false
     }
 
-    if (!precioBaseSubasta || Number(precioBaseSubasta) <= 0) {
-      mostrarMensaje('El precio base debe ser mayor que cero', 'error')
-      return false
-    }
-
-    if (!fechaInicioSubasta || !fechaFinSubasta) {
-      mostrarMensaje('Completá las fechas de inicio y finalización', 'error')
-      return false
-    }
-
-    if (fechaInicioSubasta < hoy) {
-      mostrarMensaje('La fecha de inicio no puede ser anterior a hoy', 'error')
-      return false
-    }
-
-    if (fechaFinSubasta < hoy) {
-      mostrarMensaje('La fecha de finalización no puede ser anterior a hoy', 'error')
-      return false
-    }
-
-    if (fechaFinSubasta < fechaInicioSubasta) {
+    if (
+      cargandoProductos ||
+      errorProductos ||
+      !productosDisponibles.some(
+        (p) => String(p.id) === productoSubasta
+      )
+    ) {
       mostrarMensaje(
-        'La fecha de finalización debe ser igual o posterior al inicio',
+        'Seleccioná un producto apto para subastar',
         'error'
       )
       return false
     }
 
+    if (
+      !precioBaseSubasta ||
+      !Number.isFinite(Number(precioBaseSubasta)) ||
+      Number(precioBaseSubasta) <= 0
+    ) {
+      mostrarMensaje('El precio base debe ser mayor que cero', 'error')
+      return false
+    }
+
+    if (!fechaInicioSubasta || !fechaFinSubasta) {
+      mostrarMensaje(
+        'Completá las fechas y horas de inicio y finalización',
+        'error'
+      )
+      return false
+    }
+
+    if (fechaInicioSubasta < obtenerAhoraArgentina()) {
+      mostrarMensaje(
+        'La fecha y hora de inicio no pueden ser anteriores al momento actual',
+        'error'
+      )
+      return false
+    }
+
+    if (fechaFinSubasta <= fechaInicioSubasta) {
+      mostrarMensaje(
+        'La fecha y hora de finalización deben ser posteriores al inicio',
+        'error'
+      )
+      return false
+    }
     return true
   }
 
@@ -99,8 +146,8 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
         params: {
           product_id: Number(productoSubasta),
           precio_base: Number(precioBaseSubasta),
-          fecha_inicio: fechaInicioSubasta,
-          fecha_fin: fechaFinSubasta,
+          fecha_inicio: `${fechaInicioSubasta}:00-03:00`,
+          fecha_fin: `${fechaFinSubasta}:00-03:00`,
         },
       })
 
@@ -127,7 +174,7 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
       return
     }
 
-    const fechaActual = String(subastaAExtender.fecha_fin).slice(0, 10)
+    const fechaActual = String(subastaAExtender.fecha_fin).slice(0, 16)
 
     if (nuevaFechaFin <= fechaActual) {
       mostrarMensaje(
@@ -141,7 +188,11 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
       await api.put(
         `/api/subastas/${subastaAExtender.id}/extender`,
         null,
-        { params: { fecha_fin: nuevaFechaFin } }
+        {
+          params: {
+            fecha_fin: `${nuevaFechaFin}:00-03:00`
+          }
+        }
       )
 
       await cargarSubastas()
@@ -183,6 +234,13 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
 
+  // Filtrar productos del formulario de creación
+  const productosFiltrados = productosDisponibles.filter((p) =>
+    normalizarTexto(p.nombre).includes(
+      normalizarTexto(busquedaProducto.trim())
+    )
+  )
+
   // Filtrar subastas
   const subastasFiltradas = subastas.filter((s) => {
     const texto = normalizarTexto(busqueda.trim())
@@ -193,15 +251,19 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
 
     const coincideEstado =
       filtroEstado === 'todos' ||
-      s.estado === filtroEstado
+      obtenerEstadoSubasta(s, reloj) === filtroEstado
 
     return coincideBusqueda && coincideEstado
   })
 
   // Obtener los estados existentes
   const estados = [
-    ...new Set(subastas.map((s) => s.estado).filter(Boolean)),
-  ].sort()
+    'programada',
+    'en_curso',
+    'finalizando',
+    'finalizada',
+    'cancelada'
+  ]
 
   // Limpiar filtros
   const limpiarFiltros = () => {
@@ -211,6 +273,22 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
 
   const hayFiltros =
     busqueda !== '' || filtroEstado !== 'todos'
+
+  const formatearFechaHora = (fecha) => {
+    if (!fecha) return '-'
+
+    const fechaArgentina = new Date(`${fecha}-03:00`)
+
+    return fechaArgentina.toLocaleString('es-AR', {
+      timeZone: 'America/Argentina/Buenos_Aires',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    })
+  }
 
   return (
     <div>
@@ -244,7 +322,7 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
 
           <p className="text-sm text-gray-600 mb-4">
             Fecha de finalización actual:{' '}
-            {String(subastaAExtender.fecha_fin).slice(0, 10)}
+            {String(subastaAExtender.fecha_fin).slice(0, 16)}
           </p>
 
           <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-end">
@@ -254,8 +332,8 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
               </label>
 
               <input
-                type="date"
-                min={String(subastaAExtender.fecha_fin).slice(0, 10)}
+                type="datetime-local"
+                min={String(subastaAExtender.fecha_fin).slice(0, 16)}
                 value={nuevaFechaFin}
                 onChange={(e) => setNuevaFechaFin(e.target.value)}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2"
@@ -268,7 +346,7 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
               onClick={handleExtenderSubasta}
               disabled={
                 !nuevaFechaFin ||
-                nuevaFechaFin <= String(subastaAExtender.fecha_fin).slice(0, 10)
+                nuevaFechaFin <= String(subastaAExtender.fecha_fin).slice(0, 16)
               }
               className="px-4 py-2 rounded-lg bg-cyan-100 text-cyan-700 hover:bg-cyan-200 disabled:opacity-50 disabled:cursor-not-allowed font-semibold transition-colors"
             >
@@ -288,7 +366,7 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
           </div>
 
           {nuevaFechaFin &&
-            nuevaFechaFin <= String(subastaAExtender.fecha_fin).slice(0, 10) && (
+            nuevaFechaFin <= String(subastaAExtender.fecha_fin).slice(0, 16) && (
               <p className="text-sm text-red-600 mt-2">
                 La nueva fecha debe ser posterior a la fecha actual de finalización.
               </p>
@@ -304,26 +382,117 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
           </h3>
 
           <form className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-semibold text-gray-600 mb-1">
-                Producto
-              </label>
 
-              <select
-                value={productoSubasta}
-                onChange={(e) => setProductoSubasta(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2"
-                required
-              >
-                <option value="">Seleccioná un producto</option>
-                {productosDisponibles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.nombre}
-                  </option>
-                ))}
-              </select>
+          <div className="md:col-span-2">
+            <label
+              htmlFor="buscar-producto-subasta"
+              className="block text-sm font-semibold text-gray-600 mb-1"
+            >
+              Buscar producto
+            </label>
+
+            <div className="flex gap-2 mb-2">
+              <input
+                id="buscar-producto-subasta"
+                type="text"
+                value={busquedaProducto}
+                onChange={(e) => {
+                  setBusquedaProducto(e.target.value)
+                  setProductoSubasta('')
+                }}
+                placeholder="Buscar por nombre del producto..."
+                disabled={cargandoProductos || errorProductos}
+                className="flex-1 min-w-0 border border-gray-300 rounded-lg px-3 py-2 outline-none focus:border-cyan-400 disabled:bg-gray-100"
+              />
+
+              {busquedaProducto && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBusquedaProducto('')
+                    setProductoSubasta('')
+                  }}
+                  className="px-4 py-2 rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200 font-semibold"
+                >
+                  Limpiar
+                </button>
+              )}
             </div>
 
+            {cargandoProductos ? (
+              <p className="text-sm text-gray-500 mb-3">
+                Cargando productos disponibles...
+              </p>
+            ) : errorProductos ? (
+              <p className="text-sm text-red-600 mb-3">
+                No se pudieron cargar los productos.
+                Cerrá y volvé a abrir el formulario.
+              </p>
+            ) : (
+              <p className="text-sm text-gray-500 mb-3">
+                Mostrando {productosFiltrados.length} de{' '}
+                {productosDisponibles.length} productos aptos para subastar
+              </p>
+            )}
+
+            <label
+              htmlFor="producto-subasta"
+              className="block text-sm font-semibold text-gray-600 mb-1"
+            >
+              Producto
+            </label>
+
+            <select
+              id="producto-subasta"
+              value={productoSubasta}
+              onChange={(e) => setProductoSubasta(e.target.value)}
+              disabled={
+                cargandoProductos ||
+                errorProductos ||
+                productosFiltrados.length === 0
+              }
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 disabled:bg-gray-100"
+              required
+            >
+              <option value="">
+                {cargandoProductos
+                  ? 'Cargando productos...'
+                  : productosFiltrados.length === 0
+                    ? 'No hay productos disponibles'
+                    : 'Seleccioná un producto'}
+              </option>
+
+              {productosFiltrados.map((p) => (
+                <option key={p.id} value={p.id}>
+                  #{p.id} - {p.nombre}
+                </option>
+              ))}
+            </select>
+
+            {!cargandoProductos &&
+              !errorProductos &&
+              productosFiltrados.length === 0 && (
+                <p className="text-sm text-gray-500 mt-2">
+                  {productosDisponibles.length === 0
+                    ? 'Actualmente no hay productos aptos para subastar.'
+                    : 'No se encontraron productos con ese nombre.'}
+                </p>
+              )}
+
+            {productoSubasta && (
+              <div className="mt-3 p-3 rounded-lg bg-cyan-50">
+                <p className="text-sm font-semibold text-cyan-800">
+                  Precio de catálogo: ${
+                    Number(
+                      productosDisponibles.find(
+                        (p) => String(p.id) === productoSubasta
+                      )?.precio ?? 0
+                    ).toLocaleString('es-AR')
+                  }
+                </p>
+              </div>
+            )}
+          </div>
             <div>
               <label className="block text-sm font-semibold text-gray-600 mb-1">
                 Precio base ($)
@@ -340,20 +509,22 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
                 required
               />
             </div>
-
             <div>
               <label className="block text-sm font-semibold text-gray-600 mb-1">
-                Fecha de inicio
+                Fecha y hora de inicio
               </label>
 
               <input
-                type="date"
-                min={hoy}
+                type="datetime-local"
+                min={ahora}
                 value={fechaInicioSubasta}
                 onChange={(e) => {
                   setFechaInicioSubasta(e.target.value)
 
-                  if (fechaFinSubasta && e.target.value > fechaFinSubasta) {
+                  if (
+                    fechaFinSubasta &&
+                    e.target.value >= fechaFinSubasta
+                  ) {
                     setFechaFinSubasta('')
                   }
                 }}
@@ -364,12 +535,12 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
 
             <div>
               <label className="block text-sm font-semibold text-gray-600 mb-1">
-                Fecha de finalización
+                Fecha y hora de finalización
               </label>
 
               <input
-                type="date"
-                min={fechaInicioSubasta || hoy}
+                type="datetime-local"
+                min={fechaInicioSubasta || ahora}
                 value={fechaFinSubasta}
                 onChange={(e) => setFechaFinSubasta(e.target.value)}
                 className="w-full border border-gray-300 rounded-lg px-3 py-2"
@@ -377,11 +548,21 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
               />
             </div>
 
+            <p className="md:col-span-2 text-sm text-gray-500">
+              Todas las fechas y horas corresponden al horario argentino (UTC-3).
+            </p>
+
+
             <div className="md:col-span-2 flex justify-end">
               <button
                 type="button"
                 onClick={handleCrearSubasta}
-                className="px-5 py-2 rounded-lg bg-cyan-100 text-cyan-700 hover:bg-cyan-200 font-semibold transition-colors"
+                disabled={
+                  cargandoProductos ||
+                  errorProductos ||
+                  !productoSubasta
+                }
+                className="px-5 py-2 rounded-lg bg-cyan-100 text-cyan-700 hover:bg-cyan-200 font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Crear subasta
               </button>
@@ -410,7 +591,7 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
 
           {estados.map((estado) => (
             <option key={estado} value={estado}>
-              {estado.charAt(0).toUpperCase() + estado.slice(1)}
+              {textosEstadoSubasta[estado]}
             </option>
           ))}
         </select>
@@ -431,6 +612,18 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
         Mostrando {subastasFiltradas.length} de {subastas.length} subastas
       </p>
 
+      {errorSubastas && (
+        <div className="bg-red-50 text-red-600 rounded-xl p-3 mb-4">
+          {errorSubastas}
+        </div>
+      )}
+
+      {cargandoSubastas && (
+        <p className="text-sm text-gray-500 mb-4">
+          Cargando subastas...
+        </p>
+      )}
+
       {/* Tabla de subastas */}
       <div className="bg-white rounded-2xl shadow-sm overflow-x-auto">
         <table className="w-full">
@@ -443,6 +636,7 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
               <th className="text-left px-4 py-3 text-white">Inicio</th>
               <th className="text-left px-4 py-3 text-white">Fin</th>
               <th className="text-left px-4 py-3 text-white">Estado</th>
+              <th className="text-left px-4 py-3 text-white">Ganador</th>
               <th className="text-left px-4 py-3 text-white">Acciones</th>
             </tr>
           </thead>
@@ -476,21 +670,47 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
                   ${Number(s.precio_actual).toLocaleString('es-AR')}
                 </td>
 
-                <td className="px-4 py-3">{s.fecha_inicio}</td>
-                <td className="px-4 py-3">{s.fecha_fin}</td>
+                <td className="px-4 py-3">{formatearFechaHora(s.fecha_inicio)}</td>
+                <td className="px-4 py-3">
+                  {formatearFechaHora(s.fecha_fin)}
+
+                  {(
+                    obtenerEstadoSubasta(s, reloj) === 'en_curso' ||
+                    obtenerEstadoSubasta(s, reloj) === 'programada'
+                  ) && (
+                    <CuentaRegresiva subasta={s} compacto />
+                  )}
+                </td>
 
                 <td className="px-4 py-3">
                   <span
                     className={`px-2 py-1 rounded-full text-xs font-semibold ${
-                      s.estado === 'activa'
-                        ? 'bg-green-100 text-green-700'
-                        : s.estado === 'finalizada'
-                          ? 'bg-gray-200 text-gray-700'
-                          : 'bg-red-100 text-red-700'
+                      coloresEstadoSubasta[
+                        obtenerEstadoSubasta(s, reloj)
+                      ]
                     }`}
                   >
-                    {s.estado}
+                    {
+                      textosEstadoSubasta[
+                        obtenerEstadoSubasta(s, reloj)
+                      ]
+                    }
                   </span>
+                </td>
+                <td className="px-4 py-3">
+                  {s.estado === 'finalizada' ? (
+                    s.ganador_id ? (
+                      <span className="font-semibold text-green-700">
+                        {s.ganador_nombre || 'Nombre no disponible'}
+                      </span>
+                    ) : (
+                      <span className="text-gray-500">
+                        Sin ganador
+                      </span>
+                    )
+                  ) : (
+                    <span className="text-gray-400">—</span>
+                  )}
                 </td>
 
                 <td className="px-4 py-3">
@@ -535,9 +755,9 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
               </tr>
             ))}
 
-            {subastas.length === 0 && (
+            {!cargandoSubastas && subastasFiltradas.length === 0 && (
               <tr>
-                <td colSpan="8" className="text-center px-4 py-8 text-gray-400">
+                <td colSpan="9" className="text-center px-4 py-8 text-gray-400">
                   {subastas.length === 0
                     ? 'No hay subastas para mostrar.'
                     : 'No se encontraron subastas con los filtros seleccionados.'}

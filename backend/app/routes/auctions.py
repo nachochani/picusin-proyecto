@@ -1,4 +1,9 @@
-from datetime import date, datetime
+from datetime import datetime
+
+from app.services.fecha_hora import (
+    ahora_argentina,
+    normalizar_fecha_argentina
+)
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -11,6 +16,7 @@ from app.models.auction import Auction, EstadoAuction
 from app.models.auction_bid import Auction_bid
 from app.models.user import User
 from app.security import get_current_admin, get_current_user
+import math
 
 router = APIRouter()
 
@@ -31,6 +37,11 @@ def listar_subastas(db: Session = Depends(get_db)):
             "fecha_fin": subasta.fecha_fin.isoformat(),
             "estado": subasta.estado.value,
             "ganador_id": subasta.ganador_id,
+            "ganador_nombre": (
+                f"{subasta.ganador.nombre} {subasta.ganador.apellido}"
+                if subasta.ganador
+                else None
+            ),
         }
         for subasta in subastas
     ]
@@ -40,20 +51,36 @@ def listar_subastas(db: Session = Depends(get_db)):
 def crear_subasta(
     product_id: int,
     precio_base: float,
-    fecha_inicio: date,
-    fecha_fin: date,
+    fecha_inicio: datetime,
+    fecha_fin: datetime,
     db: Session = Depends(get_db),
 ):
-    if precio_base <= 0:
+    if not math.isfinite(precio_base) or precio_base <= 0:
         raise HTTPException(
             status_code=400,
             detail="El precio base debe ser mayor que cero",
         )
 
-    if fecha_fin < fecha_inicio:
+    fecha_inicio = normalizar_fecha_argentina(
+        fecha_inicio
+    )
+
+    fecha_fin = normalizar_fecha_argentina(
+        fecha_fin
+    )
+
+    ahora = ahora_argentina()
+
+    if fecha_inicio < ahora:
         raise HTTPException(
             status_code=400,
-            detail="La fecha de fin no puede ser anterior a la fecha de inicio",
+            detail="La fecha y hora de inicio no pueden ser anteriores al momento actual"
+        )
+
+    if fecha_fin <= fecha_inicio:
+        raise HTTPException(
+            status_code=400,
+            detail="La fecha y hora de finalización deben ser posteriores al inicio"
         )
 
     producto = db.query(Product).filter(
@@ -70,6 +97,18 @@ def crear_subasta(
         raise HTTPException(
             status_code=400,
             detail="No se puede subastar un producto inactivo"
+        )
+
+    if producto.es_novedad or producto.es_preventa:
+        raise HTTPException(
+            status_code=400,
+            detail="Solo se pueden subastar productos del catálogo"
+        )
+
+    if producto.stock != 1:
+        raise HTTPException(
+            status_code=400,
+            detail="El producto debe tener stock físico disponible para subastarse"
         )
 
     if producto.estado != EstadoProducto.disponible:
@@ -131,54 +170,60 @@ def crear_subasta(
         "id": nueva_subasta.id,
     }
 
-@router.put("/subastas/{auction_id}/extender",dependencies=[Depends(get_current_admin)],)
+
+@router.put(
+    "/subastas/{auction_id}/extender",
+    dependencies=[Depends(get_current_admin)],
+)
 def extender_subasta(
     auction_id: int,
-    fecha_fin: date,
+    fecha_fin: datetime,
     db: Session = Depends(get_db),
 ):
     subasta = db.query(Auction).filter(
         Auction.id == auction_id
-    ).first()
+    ).with_for_update().first()
 
     if subasta is None:
         raise HTTPException(
             status_code=404,
-            detail="Subasta no encontrada",
+            detail="Subasta no encontrada"
         )
 
     if subasta.estado != EstadoAuction.activa:
         raise HTTPException(
             status_code=400,
-            detail="Solo se pueden extender subastas activas",
+            detail="Solo se pueden extender subastas activas"
         )
 
-    fecha_fin_actual = (
-        subasta.fecha_fin.date()
-        if isinstance(subasta.fecha_fin, datetime)
-        else subasta.fecha_fin
+    ahora = ahora_argentina()
+
+    if ahora >= subasta.fecha_fin:
+        raise HTTPException(
+            status_code=400,
+            detail="No se puede extender una subasta vencida"
+        )
+
+    fecha_fin = normalizar_fecha_argentina(
+        fecha_fin
     )
 
-    if fecha_fin <= fecha_fin_actual:
+    if fecha_fin <= subasta.fecha_fin:
         raise HTTPException(
             status_code=400,
-            detail="La nueva fecha debe ser posterior a la fecha de finalización actual",
-        )
-
-    if fecha_fin < date.today():
-        raise HTTPException(
-            status_code=400,
-            detail="La nueva fecha no puede ser anterior a hoy",
+            detail="La nueva fecha y hora deben ser posteriores a la finalización actual"
         )
 
     subasta.fecha_fin = fecha_fin
+
     db.commit()
 
     return {
-        "mensaje": "Fecha de finalización actualizada correctamente",
+        "mensaje": "Fecha y hora de finalización actualizadas correctamente",
         "id": subasta.id,
-        "fecha_fin": fecha_fin.isoformat(),
+        "fecha_fin": fecha_fin.isoformat()
     }
+
 
 
 @router.put(
@@ -285,30 +330,30 @@ def realizar_puja(
             detail="Subasta no encontrada",
         )
 
-    hoy = date.today()
-
-    fecha_inicio = (
-    subasta.fecha_inicio.date()
-    if isinstance(subasta.fecha_inicio, datetime)
-    else subasta.fecha_inicio
-    )
-
-    fecha_fin = (
-        subasta.fecha_fin.date()
-        if isinstance(subasta.fecha_fin, datetime)
-        else subasta.fecha_fin
-    )
+    ahora = ahora_argentina()
 
     if subasta.estado != EstadoAuction.activa:
         raise HTTPException(
             status_code=400,
-            detail="La subasta no está activa",
+            detail="La subasta no está activa"
         )
 
-    if hoy < fecha_inicio or hoy > fecha_fin:
+    if ahora < subasta.fecha_inicio:
         raise HTTPException(
             status_code=400,
-            detail="La subasta está fuera de sus fechas permitidas",
+            detail="La subasta todavía no comenzó"
+        )
+
+    if ahora >= subasta.fecha_fin:
+        raise HTTPException(
+            status_code=400,
+            detail="La subasta ya finalizó"
+        )
+
+    if not math.isfinite(monto) or monto <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="El monto de la puja no es válido"
         )
 
     puja_minima = subasta.precio_actual + 1000
@@ -346,6 +391,59 @@ def realizar_puja(
         "precio_actual": subasta.precio_actual,
         "usuario_id": usuario.id,
     }
+
+@router.get(
+    "/subastas/productos-disponibles",
+    dependencies=[Depends(get_current_admin)],
+)
+def listar_productos_para_subasta(
+    db: Session = Depends(get_db),
+):
+    reservas_vigentes = db.query(
+        Reservation.product_id
+    ).filter(
+        Reservation.estado.in_([
+            EstadoReservation.pendiente,
+            EstadoReservation.confirmada,
+            EstadoReservation.solicitada,
+            EstadoReservation.recibida,
+            EstadoReservation.enviada
+        ])
+    )
+
+    subastas_bloqueantes = db.query(
+        Auction.product_id
+    ).filter(
+        (
+            (Auction.estado == EstadoAuction.activa)
+            | (
+                (Auction.estado == EstadoAuction.finalizada)
+                & (Auction.ganador_id.isnot(None))
+            )
+        )
+    )
+
+    productos = db.query(Product).filter(
+        Product.activo == True,
+        Product.es_novedad == False,
+        Product.es_preventa == False,
+        Product.stock == 1,
+        Product.estado == EstadoProducto.disponible,
+        ~Product.id.in_(reservas_vigentes),
+        ~Product.id.in_(subastas_bloqueantes)
+    ).order_by(Product.nombre.asc()).all()
+
+    return [
+        {
+            "id": producto.id,
+            "nombre": producto.nombre,
+            "precio": producto.precio,
+            "categoria": producto.categoria,
+            "imagen": producto.imagen,
+            "stock": producto.stock
+        }
+        for producto in productos
+    ]
 
 
 @router.get("/subastas/{auction_id}")
@@ -439,6 +537,11 @@ def obtener_mis_subastas(
                 "fecha_fin": subasta.fecha_fin.isoformat(),
                 "estado": subasta.estado.value,
                 "ganador_id": subasta.ganador_id,
+                "ganador_nombre": (
+                    f"{subasta.ganador.nombre} {subasta.ganador.apellido}"
+                    if subasta.ganador
+                    else None
+                ),
                 "mi_ultima_puja": puja.monto,
                 "fecha_mi_ultima_puja": puja.creado_en.isoformat(),
                 "cantidad_pujas": 1,

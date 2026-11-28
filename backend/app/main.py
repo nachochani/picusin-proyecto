@@ -16,9 +16,11 @@ async def lifespan(app: FastAPI):
     scheduler.add_job(
         finalizar_subastas_vencidas,
         "interval",
-        minutes=1,
+        seconds=5,
         id="finalizar_subastas",
         replace_existing=True,
+        max_instances=1,
+        coalesce=True,
     )
     scheduler.start()
 

@@ -4,10 +4,35 @@ import api from '../api'
 import { Link } from 'react-router-dom'
 import Navbar from '../components/Navbar'
 import ProductCard from '../components/ProductCard'
+import CuentaRegresiva, {
+  obtenerEstadoSubasta,
+  textosEstadoSubasta
+} from '../components/CuentaRegresiva'
+import useConsultaPeriodica from '../hooks/useConsultaPeriodica'
+import useReloj from '../hooks/useReloj'
+
 
 function Home() {
   const [productos, setProductos] = useState([])
-  const [subastas, setSubastas] = useState([])
+  const {
+    datos: datosSubastas
+  } = useConsultaPeriodica('/api/subastas')
+
+  const reloj = useReloj()
+
+  const subastas = (datosSubastas ?? [])
+    .filter((subasta) => {
+      const estado = obtenerEstadoSubasta(
+        subasta,
+        reloj
+      )
+
+      return (
+        estado === 'en_curso' ||
+        estado === 'programada'
+      )
+    })
+    .slice(0, 4)
   const [categoriaSeleccionada, setCategoriaSeleccionada] = useState('Todas')
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(false)
@@ -41,17 +66,6 @@ function Home() {
       })
       .finally(() => setCargando(false))
 
-    api.get('/api/subastas')
-      .then(response => {
-        setSubastas(
-          response.data
-            .filter(subasta => subasta.estado === 'activa')
-            .slice(0, 4)
-        )
-      })
-      .catch(err => {
-        console.error('Error al cargar subastas:', err)
-      })
   }, [])
 
   const productosFiltrados = productos.filter(producto =>
@@ -446,7 +460,9 @@ function Home() {
 
                   <div className="p-4">
                     <span className="rounded-full bg-cyan-50 px-3 py-1 text-xs font-bold text-cyan-700">
-                      Subasta activa
+                      {textosEstadoSubasta[
+                        obtenerEstadoSubasta(subasta, reloj)
+                      ]}
                     </span>
 
                     <h3 className="mt-3 line-clamp-2 min-h-12 font-bold">
@@ -461,9 +477,7 @@ function Home() {
                     </p>
 
                     {subasta.fecha_fin && (
-                      <p className="mt-2 text-xs text-slate-500">
-                        {diasRestantes(subasta.fecha_fin)}
-                      </p>
+                      <CuentaRegresiva subasta={subasta} compacto />
                     )}
 
                     <Link
