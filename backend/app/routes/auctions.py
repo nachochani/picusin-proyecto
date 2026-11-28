@@ -250,6 +250,12 @@ def cancelar_subasta(
             detail="Solo se pueden cancelar subastas activas"
         )
 
+    if ahora_argentina() >= subasta.fecha_fin:
+        raise HTTPException(
+            status_code=400,
+            detail="No se puede cancelar una subasta vencida"
+        )
+
     try:
         producto = subasta.producto
 
@@ -273,6 +279,7 @@ def cancelar_subasta(
             detail="No se pudo cancelar la subasta"
         )
 
+
 @router.delete(
     "/subastas/{auction_id}",
     dependencies=[Depends(get_current_admin)],
@@ -281,37 +288,75 @@ def eliminar_subasta(
     auction_id: int,
     db: Session = Depends(get_db),
 ):
-    subasta = db.query(Auction).filter(
-        Auction.id == auction_id
-    ).first()
-
-    if subasta is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Subasta no encontrada",
-        )
-
     try:
-        # Primero eliminamos las pujas asociadas.
-        db.query(Auction_bid).filter(
-            Auction_bid.auction_id == auction_id
-        ).delete(synchronize_session=False)
+        subasta = db.query(Auction).filter(
+            Auction.id == auction_id
+        ).with_for_update().first()
 
-        # Después eliminamos la subasta.
+        if subasta is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Subasta no encontrada"
+            )
+
+        # No eliminar subastas adjudicadas
+        if subasta.ganador_id is not None:
+            raise HTTPException(
+                status_code=400,
+                detail="No se puede eliminar una subasta adjudicada"
+            )
+
+        # No eliminar subastas con pedidos asociados
+        pedido_asociado = db.query(Order).filter(
+            Order.auction_id == auction_id
+        ).first()
+
+        if pedido_asociado:
+            raise HTTPException(
+                status_code=400,
+                detail="La subasta tiene un pedido asociado"
+            )
+
+        # No eliminar subastas vencidas pendientes de procesar
+        if (
+            subasta.estado == EstadoAuction.activa
+            and ahora_argentina() >= subasta.fecha_fin
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="La subasta está pendiente de finalización"
+            )
+
+        # Preservar el historial de participación
+        puja_existente = db.query(Auction_bid).filter(
+            Auction_bid.auction_id == auction_id
+        ).first()
+
+        if puja_existente:
+            raise HTTPException(
+                status_code=400,
+                detail="No se puede eliminar una subasta que tiene pujas registradas"
+            )
+
         db.delete(subasta)
         db.commit()
+
+        return {
+            "mensaje": "Subasta eliminada correctamente",
+            "id": auction_id
+        }
+
+    except HTTPException:
+        db.rollback()
+        raise
 
     except Exception:
         db.rollback()
         raise HTTPException(
             status_code=500,
-            detail="No se pudo eliminar la subasta",
+            detail="No se pudo eliminar la subasta"
         )
 
-    return {
-        "mensaje": "Subasta eliminada correctamente",
-        "id": auction_id,
-    }
 
 @router.post("/subastas/{auction_id}/pujas")
 def realizar_puja(
@@ -504,6 +549,7 @@ def obtener_subasta(
     }
 
 
+
 @router.get("/mis-subastas")
 def obtener_mis_subastas(
     usuario: User = Depends(get_current_user),
@@ -512,11 +558,13 @@ def obtener_mis_subastas(
     pujas = (
         db.query(Auction_bid)
         .filter(Auction_bid.user_id == usuario.id)
-        .order_by(Auction_bid.creado_en.desc())
+        .order_by(
+            Auction_bid.creado_en.desc(),
+            Auction_bid.id.desc()
+        )
         .all()
     )
 
-    # Agrupamos las pujas por subasta para evitar repetir tarjetas.
     subastas_usuario = {}
 
     for puja in pujas:
@@ -545,24 +593,61 @@ def obtener_mis_subastas(
                 "mi_ultima_puja": puja.monto,
                 "fecha_mi_ultima_puja": puja.creado_en.isoformat(),
                 "cantidad_pujas": 1,
+                "pedido_id": None,
+                "estado_pedido": None,
+                "monto_a_pagar": None,
+                "puede_pagar": False,
             }
+
         else:
             subastas_usuario[subasta.id]["cantidad_pujas"] += 1
+
+    # Obtener los pedidos de subastas del usuario
+    pedidos = db.query(Order).filter(
+        Order.user_id == usuario.id,
+        Order.auction_id.in_(list(subastas_usuario.keys()))
+    ).all()
+
+    pedidos_por_subasta = {
+        pedido.auction_id: pedido
+        for pedido in pedidos
+    }
 
     resultado = []
 
     for subasta in subastas_usuario.values():
-        if subasta["estado"] == "activa":
+
+        if subasta["estado"] == "cancelada":
+            subasta["resultado"] = "Cancelada"
+
+        elif subasta["estado"] == "activa":
             subasta["resultado"] = (
                 "Vas ganando"
                 if subasta["mi_ultima_puja"] == subasta["precio_actual"]
                 else "Superado"
             )
-        elif subasta["ganador_id"] == usuario.id:
+
+        elif (
+            subasta["estado"] == "finalizada"
+            and subasta["ganador_id"] == usuario.id
+        ):
             subasta["resultado"] = "Ganada"
+
+            pedido = pedidos_por_subasta.get(subasta["id"])
+
+            if pedido:
+                subasta["pedido_id"] = pedido.id
+                subasta["estado_pedido"] = pedido.estado.value
+                subasta["monto_a_pagar"] = pedido.total
+
+                subasta["puede_pagar"] = (
+                    pedido.estado == OrderStatus.pendiente
+                )
+
         else:
             subasta["resultado"] = "Finalizada"
 
         resultado.append(subasta)
 
     return resultado
+

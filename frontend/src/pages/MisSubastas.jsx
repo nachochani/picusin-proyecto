@@ -1,7 +1,10 @@
 
-import { useEffect } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
+
+import api from '../api'
 import Navbar from '../components/Navbar'
+import ModalPago from '../components/ModalPago'
 
 import CuentaRegresiva, {
   obtenerEstadoSubasta,
@@ -18,7 +21,8 @@ function MisSubastas() {
   const {
     datos,
     cargando,
-    error
+    error,
+    actualizar
   } = useConsultaPeriodica(
     '/api/mis-subastas',
     5000,
@@ -27,6 +31,14 @@ function MisSubastas() {
 
   const subastas = datos ?? []
   const ahora = useReloj()
+
+  const [modalPago, setModalPago] = useState(null)
+  const [procesandoPago, setProcesandoPago] = useState(false)
+  const [errorPago, setErrorPago] = useState('')
+  const [mensaje, setMensaje] = useState('')
+  const [pagosConfirmados, setPagosConfirmados] = useState({})
+
+  const pagoEnCurso = useRef(false)
 
   useEffect(() => {
     if (!token) {
@@ -83,6 +95,118 @@ function MisSubastas() {
     return 'bg-gray-100 text-gray-700'
   }
 
+  const obtenerEstadoPedido = (subasta) => {
+    if (
+      pagosConfirmados[subasta.id] &&
+      subasta.estado_pedido === 'pendiente'
+    ) {
+      return 'pagado'
+    }
+
+    return subasta.estado_pedido
+  }
+
+  const textosEstadoPedido = {
+    pendiente: 'Pendiente de pago',
+    pagado: 'Pagado',
+    enviado: 'Enviado',
+    cancelado: 'Cancelado',
+    entregado: 'Entregado'
+  }
+
+  const estilosEstadoPedido = {
+    pendiente: 'bg-yellow-100 text-yellow-700',
+    pagado: 'bg-green-100 text-green-700',
+    enviado: 'bg-blue-100 text-blue-700',
+    cancelado: 'bg-red-100 text-red-700',
+    entregado: 'bg-green-100 text-green-700'
+  }
+
+  const abrirModalPago = (subasta) => {
+    if (!token) {
+      navigate('/login')
+      return
+    }
+
+    if (
+      pagoEnCurso.current ||
+      modalPago ||
+      !subasta.puede_pagar ||
+      obtenerEstadoPedido(subasta) !== 'pendiente'
+    ) {
+      return
+    }
+
+    const monto = Number(subasta.monto_a_pagar)
+
+    if (
+      subasta.monto_a_pagar == null ||
+      !Number.isFinite(monto) ||
+      monto <= 0
+    ) {
+      return
+    }
+
+    setMensaje('')
+    setErrorPago('')
+
+    setModalPago({
+      subastaId: subasta.id,
+      producto: subasta.producto,
+      monto
+    })
+  }
+
+  const cerrarModalPago = () => {
+    if (pagoEnCurso.current) return
+
+    setModalPago(null)
+    setErrorPago('')
+  }
+
+  const confirmarPago = async () => {
+    if (!modalPago || pagoEnCurso.current) return
+
+    pagoEnCurso.current = true
+    setProcesandoPago(true)
+    setErrorPago('')
+
+    try {
+      const respuesta = await api.post(
+        `/api/pagos/demo/subasta/${modalPago.subastaId}`
+      )
+
+      setPagosConfirmados((anteriores) => ({
+        ...anteriores,
+        [modalPago.subastaId]: true
+      }))
+
+      setModalPago(null)
+
+      setMensaje(
+        respuesta.data.mensaje ||
+        'Subasta abonada correctamente'
+      )
+
+      await actualizar()
+
+    } catch (err) {
+      const detalle = err.response?.data?.detail
+
+      setErrorPago(
+        typeof detalle === 'string'
+          ? detalle
+          : 'No se pudo procesar el pago de la subasta'
+      )
+
+      await actualizar()
+
+    } finally {
+      pagoEnCurso.current = false
+      setProcesandoPago(false)
+    }
+  }
+
   if (!token) return null
 
   return (
@@ -96,6 +220,15 @@ function MisSubastas() {
         >
           Mis subastas
         </h1>
+
+        {mensaje && (
+          <p
+            role="status"
+            className="bg-green-100 text-green-700 p-3 rounded-xl mb-4"
+          >
+            {mensaje}
+          </p>
+        )}
 
         {error && (
           <p className="bg-red-100 text-red-700 p-3 rounded-xl mb-4">
@@ -127,6 +260,18 @@ function MisSubastas() {
           <div className="space-y-5">
             {subastas.map((subasta) => {
               const resultado = obtenerResultado(subasta)
+              const estadoPedido = obtenerEstadoPedido(subasta)
+
+              const puedePagar =
+                resultado === 'Ganada' &&
+                subasta.puede_pagar &&
+                estadoPedido === 'pendiente'
+
+              const pedidoAbonado = [
+                'pagado',
+                'enviado',
+                'entregado'
+              ].includes(estadoPedido)
 
               return (
                 <div
@@ -134,7 +279,9 @@ function MisSubastas() {
                   className="bg-white rounded-2xl shadow-md p-5"
                 >
                   <div className="flex flex-col sm:flex-row gap-5">
+
                     <div className="w-32 h-32 rounded-xl bg-gray-50 overflow-hidden flex items-center justify-center self-center shrink-0">
+
                       {subasta.imagen &&
                       subasta.imagen.includes('instagram') ? (
                         <a
@@ -216,10 +363,62 @@ function MisSubastas() {
 
                       {subasta.estado === 'finalizada' && (
                         <div className="mt-3 p-3 rounded-xl bg-gray-50 text-sm text-gray-700">
+
                           {resultado === 'Ganada' ? (
-                            <p className="font-semibold text-green-700">
-                              ¡Ganaste esta subasta!
-                            </p>
+                            <>
+                              <p className="font-semibold text-green-700">
+                                ¡Ganaste esta subasta!
+                              </p>
+
+                              {subasta.pedido_id ? (
+                                <>
+                                  <div className="flex flex-wrap items-center gap-2 mt-3">
+                                    <span>Estado del pedido:</span>
+
+                                    <span
+                                      className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                                        estilosEstadoPedido[estadoPedido] ||
+                                        'bg-gray-100 text-gray-700'
+                                      }`}
+                                    >
+                                      {textosEstadoPedido[estadoPedido] ||
+                                        'No disponible'}
+                                    </span>
+                                  </div>
+
+                                  <p className="mt-2">
+                                    Pedido #{subasta.pedido_id}
+                                  </p>
+
+                                  {puedePagar && (
+                                    <div className="mt-3">
+                                      <p className="text-gray-500">
+                                        Importe a abonar
+                                      </p>
+
+                                      <p
+                                        className="text-2xl font-bold"
+                                        style={{ color: '#FF4DB8' }}
+                                      >
+                                        {formatoPrecio(subasta.monto_a_pagar)}
+                                      </p>
+                                    </div>
+                                  )}
+
+                                  {pedidoAbonado && (
+                                    <p className="mt-3 text-green-700 font-medium">
+                                      El pago fue confirmado correctamente.
+                                      Podés seguir tu pedido desde Mis pedidos.
+                                    </p>
+                                  )}
+                                </>
+                              ) : (
+                                <p className="mt-2 text-yellow-700">
+                                  El pedido asociado no está disponible.
+                                  Contactá con la tienda.
+                                </p>
+                              )}
+                            </>
                           ) : (
                             <p>
                               Ganador:{' '}
@@ -232,15 +431,39 @@ function MisSubastas() {
                         </div>
                       )}
 
-                      <button
-                        onClick={() =>
-                          navigate(`/subasta/${subasta.id}`)
-                        }
-                        className="mt-4 px-4 py-2 rounded-full text-white font-semibold"
-                        style={{ backgroundColor: '#FF4DB8' }}
-                      >
-                        Ver subasta
-                      </button>
+                      <div className="flex flex-wrap gap-3 mt-4">
+
+                        {puedePagar && (
+                          <button
+                            onClick={() => abrirModalPago(subasta)}
+                            disabled={procesandoPago || Boolean(modalPago)}
+                            className="px-5 py-2 rounded-full text-white font-semibold disabled:opacity-50"
+                            style={{ backgroundColor: '#FF4DB8' }}
+                          >
+                            Pagar subasta
+                          </button>
+                        )}
+
+                        {resultado === 'Ganada' && pedidoAbonado && (
+                          <button
+                            onClick={() => navigate('/mis-pedidos')}
+                            className="px-5 py-2 rounded-full text-white font-semibold"
+                            style={{ backgroundColor: '#4DD9E8' }}
+                          >
+                            Ver mis pedidos
+                          </button>
+                        )}
+
+                        <button
+                          onClick={() =>
+                            navigate(`/subasta/${subasta.id}`)
+                          }
+                          className="px-4 py-2 rounded-full border border-pink-400 text-pink-500 font-semibold hover:bg-pink-50"
+                        >
+                          Ver subasta
+                        </button>
+
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -249,9 +472,22 @@ function MisSubastas() {
           </div>
         )}
       </main>
+
+      {modalPago && (
+        <ModalPago
+          titulo="Pagar subasta"
+          descripcion={`Estás abonando la subasta ganada de ${modalPago.producto}.`}
+          monto={modalPago.monto}
+          procesando={procesandoPago}
+          error={errorPago}
+          onConfirmar={confirmarPago}
+          onCancelar={cerrarModalPago}
+        />
+      )}
     </>
   )
 }
 
 export default MisSubastas
+
 

@@ -51,6 +51,7 @@ def finalizar_subastas_vencidas():
             # Crear el pedido pendiente del ganador
             pedido = Order(
                 user_id=puja_ganadora.user_id,
+                auction_id=subasta.id,
                 total=puja_ganadora.monto,
                 codigo_descuento=None,
                 monto_descuento=0,
@@ -85,4 +86,5 @@ def finalizar_subastas_vencidas():
 
     finally:
         db.close()
+
 

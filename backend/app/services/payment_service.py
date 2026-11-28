@@ -2,6 +2,9 @@ import os
 from uuid import uuid4
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
+from app.models.auction import Auction, EstadoAuction
+from app.models.order import Order, OrderStatus
+from app.models.product import Product, EstadoProducto
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -233,4 +236,180 @@ def procesar_pago_reserva(
         raise HTTPException(
             status_code=500,
             detail="No se pudo procesar el pago"
+        )
+
+def procesar_pago_subasta(
+    db: Session,
+    user_id: int,
+    auction_id: int
+):
+    verificar_modo_demo()
+
+    try:
+        # Buscar y bloquear la subasta
+        subasta = db.query(Auction).filter(
+            Auction.id == auction_id
+        ).with_for_update().first()
+
+        if not subasta:
+            raise HTTPException(
+                status_code=404,
+                detail="Subasta no encontrada"
+            )
+
+        # Verificar que haya finalizado
+        if subasta.estado != EstadoAuction.finalizada:
+            raise HTTPException(
+                status_code=400,
+                detail="La subasta todavía no está finalizada"
+            )
+
+        # Verificar que tenga un ganador
+        if subasta.ganador_id is None:
+            raise HTTPException(
+                status_code=400,
+                detail="La subasta no tiene un ganador"
+            )
+
+        # Solo el ganador puede realizar el pago
+        if subasta.ganador_id != user_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Solo el ganador puede abonar esta subasta"
+            )
+
+        # Buscar el pedido asociado
+        pedido = db.query(Order).filter(
+            Order.auction_id == subasta.id
+        ).with_for_update().first()
+
+        if not pedido:
+            raise HTTPException(
+                status_code=409,
+                detail="No existe un pedido asociado a esta subasta"
+            )
+
+        # Verificar que el pedido pertenezca al ganador
+        if pedido.user_id != user_id:
+            raise HTTPException(
+                status_code=409,
+                detail="El pedido no corresponde al ganador"
+            )
+
+        # Evitar pagos duplicados
+        if pedido.estado in (
+            OrderStatus.pagado,
+            OrderStatus.enviado
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Esta subasta ya fue abonada"
+            )
+
+        if pedido.estado != OrderStatus.pendiente:
+            raise HTTPException(
+                status_code=400,
+                detail="El pedido no está pendiente de pago"
+            )
+
+        # Buscar y bloquear el producto
+        producto = db.query(Product).filter(
+            Product.id == subasta.product_id
+        ).with_for_update().first()
+
+        if not producto or not producto.activo:
+            raise HTTPException(
+                status_code=409,
+                detail="El producto no existe o está inactivo"
+            )
+
+        # Verificar disponibilidad del producto adjudicado
+        if producto.estado != EstadoProducto.reservado:
+            raise HTTPException(
+                status_code=409,
+                detail="El producto no está reservado para la subasta"
+            )
+
+        if producto.stock != 1:
+            raise HTTPException(
+                status_code=409,
+                detail="El stock del producto no es válido"
+            )
+
+        # Verificar los artículos del pedido
+        if (
+            len(pedido.items) != 1
+            or pedido.items[0].product_id != producto.id
+            or pedido.items[0].cantidad != 1
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Los artículos del pedido no coinciden con la subasta"
+            )
+
+        # Obtener el importe desde el pedido
+        monto = convertir_monto(pedido.total)
+
+        if not monto.is_finite() or monto <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail="El importe del pedido no es válido"
+            )
+
+        # Verificar que coincida con la oferta ganadora
+        if (
+            monto != convertir_monto(subasta.precio_actual)
+            or monto != convertir_monto(
+                pedido.items[0].precio_unitario
+            )
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="El importe del pedido no coincide con la oferta ganadora"
+            )
+
+        # Registrar el pago simulado
+        nuevo_pago = registrar_pago_pedido(
+            db=db,
+            user_id=user_id,
+            order_id=pedido.id,
+            monto=monto,
+            tipo=TipoPago.subasta
+        )
+
+        # Actualizar el pedido
+        pedido.estado = OrderStatus.pagado
+
+        # Actualizar el producto
+        producto.stock = 0
+        producto.estado = EstadoProducto.vendido
+
+        # Preparar respuesta
+        respuesta = {
+            "mensaje": "Subasta abonada correctamente",
+            "subasta_id": subasta.id,
+            "pedido_id": pedido.id,
+            "pago_id": nuevo_pago.id,
+            "tipo": nuevo_pago.tipo.value,
+            "monto": float(nuevo_pago.monto),
+            "estado_pago": nuevo_pago.estado.value,
+            "referencia_pago": nuevo_pago.referencia_externa,
+            "estado_pedido": pedido.estado.value,
+            "estado_producto": producto.estado.value
+        }
+
+        # Confirmar todas las operaciones
+        db.commit()
+
+        return respuesta
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="No se pudo procesar el pago de la subasta"
         )
