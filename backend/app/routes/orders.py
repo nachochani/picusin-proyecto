@@ -232,6 +232,7 @@ def comprar_carrito_demo(
         )
 
 
+
 @router.get("/mis-pedidos")
 def obtener_mis_pedidos(
     db: Session = Depends(get_db),
@@ -240,13 +241,25 @@ def obtener_mis_pedidos(
     pedidos = (
         db.query(Order)
         .filter(Order.user_id == usuario.id)
-        .order_by(Order.creado_en.desc())
+        .order_by(
+            Order.creado_en.desc(),
+            Order.id.desc()
+        )
         .all()
     )
 
     return [
         {
             "id": pedido.id,
+
+            "auction_id": pedido.auction_id,
+
+            "origen": (
+                "subasta"
+                if pedido.auction_id is not None
+                else "catalogo"
+            ),
+
             "subtotal": round(
                 sum(
                     item.cantidad * item.precio_unitario
@@ -254,11 +267,13 @@ def obtener_mis_pedidos(
                 ),
                 2
             ),
+
             "codigo_descuento": pedido.codigo_descuento,
             "monto_descuento": pedido.monto_descuento,
             "total": pedido.total,
             "estado": pedido.estado.value,
             "creado_en": pedido.creado_en,
+
             "items": [
                 {
                     "product_id": item.product_id,
@@ -266,7 +281,8 @@ def obtener_mis_pedidos(
                     "cantidad": item.cantidad,
                     "precio_unitario": item.precio_unitario,
                     "subtotal": round(
-                        item.cantidad * item.precio_unitario, 2
+                        item.cantidad * item.precio_unitario,
+                        2
                     )
                 }
                 for item in pedido.items

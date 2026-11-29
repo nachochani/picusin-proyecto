@@ -299,7 +299,8 @@ def procesar_pago_subasta(
         # Evitar pagos duplicados
         if pedido.estado in (
             OrderStatus.pagado,
-            OrderStatus.enviado
+            OrderStatus.enviado,
+            OrderStatus.entregado
         ):
             raise HTTPException(
                 status_code=400,

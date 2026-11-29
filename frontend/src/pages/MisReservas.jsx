@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import api from '../api'
 import Navbar from '../components/Navbar'
+import ModalPago from '../components/ModalPago'
 
 const etapas = [
   { estado: 'pendiente', nombre: 'Pendiente' },
@@ -246,16 +247,51 @@ function MisReservas() {
   }, [navigate])
   // Abrir el modal de pago
   const handlePagar = (reserva, tipo) => {
+    if (pagoEnCurso.current || avisoPago) return
+
+    if (!localStorage.getItem('token')) {
+      navigate('/login')
+      return
+    }
+
+    const puedePagarSenia =
+      tipo === 'senia' &&
+      reserva.estado === 'pendiente' &&
+      !reserva.senia_pagada
+
+    const puedePagarSaldo =
+      tipo === 'saldo' &&
+      reserva.puede_pagar_saldo
+
+    if (!puedePagarSenia && !puedePagarSaldo) return
+
+    const monto = Number(
+      tipo === 'senia'
+        ? reserva.monto_senia
+        : reserva.saldo_restante
+    )
+
+    if (!Number.isFinite(monto) || monto <= 0) {
+      setMensaje('El importe de la reserva no es válido.')
+      return
+    }
+
     setErrorPago('')
     setExitoPago('')
+
     setAvisoPago({
       reservaId: reserva.id,
+      producto: reserva.producto,
       tipo,
-      monto:
-        tipo === 'senia'
-          ? reserva.monto_senia
-          : reserva.saldo_restante,
+      monto
     })
+  }
+
+  const cerrarModalPago = () => {
+    if (pagoEnCurso.current) return
+
+    setAvisoPago(null)
+    setErrorPago('')
   }
 
   const confirmarPago = async () => {
@@ -493,65 +529,23 @@ function MisReservas() {
         )}
       </main>
 
-      {/* Modal de pago */}
+      {/* Modal de pago reutilizable */}
       {avisoPago && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
-          <div
-            className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="titulo-pago"
-          >
-            <h2
-              id="titulo-pago"
-              className="text-xl font-bold text-gray-800 mb-2"
-            >
-              {avisoPago.tipo === 'senia'
-                ? 'Abonar seña'
-                : 'Abonar saldo restante'}
-            </h2>
-
-            <p className="text-sm text-gray-500">
-              Reserva #{avisoPago.reservaId}
-            </p>
-
-            <div className="bg-pink-50 rounded-xl p-4 my-4 text-center">
-              <p className="text-sm text-gray-500">Importe a pagar</p>
-              <p className="text-3xl font-bold text-pink-500">
-                {formatearPrecio(avisoPago.monto)}
-              </p>
-            </div>
-
-            <h3 className="font-semibold text-gray-800 mb-2">Datos de transferencia</h3>
-            <div className="bg-gray-50 rounded-xl p-4 space-y-3 mb-4">
-              <div><p className="text-xs text-gray-500">Titular</p><p>Picusin Mangas</p></div>
-              <div><p className="text-xs text-gray-500">Alias</p><p>PICUSIN.DEMO</p></div>
-              <div><p className="text-xs text-gray-500">CVU</p><p className="break-all">0000000000000000000000</p></div>
-            </div>
-            <p className="text-xs text-gray-500 mb-4">Entorno de prueba. No envíes dinero a estos datos.</p>
-
-            {errorPago && (
-              <p role="alert" className="bg-red-100 text-red-700 p-3 rounded-lg mb-3 text-sm">{errorPago}</p>
-            )}
-            <button
-              type="button"
-              disabled={procesandoPago}
-              onClick={confirmarPago}
-              className="w-full px-4 py-3 rounded-xl text-white font-semibold disabled:opacity-50"
-              style={{ backgroundColor: '#FF4DB8' }}
-            >
-              {procesandoPago ? 'Procesando pago...' : 'Confirmar pago'}
-            </button>
-            <button
-              type="button"
-              disabled={procesandoPago}
-              onClick={() => setAvisoPago(null)}
-              className="mt-2 w-full px-4 py-2 rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200 font-semibold disabled:opacity-50"
-            >
-              Cancelar
-            </button>
-          </div>
-        </div>
+        <ModalPago
+          titulo={
+            avisoPago.tipo === 'senia'
+              ? 'Abonar seña'
+              : 'Abonar saldo restante'
+          }
+          descripcion={
+            `Reserva #${avisoPago.reservaId} · ${avisoPago.producto}`
+          }
+          monto={avisoPago.monto}
+          procesando={procesandoPago}
+          error={errorPago}
+          onConfirmar={confirmarPago}
+          onCancelar={cerrarModalPago}
+        />
       )}
     </>
   )

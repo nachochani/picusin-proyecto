@@ -4,7 +4,7 @@ import AdminDescuentos from '../components/admin/AdminDescuentos'
 import AdminReservas from '../components/admin/AdminReservas'
 import AdminSubastas from '../components/admin/AdminSubastas'
 import AdminProductos from '../components/admin/AdminProductos'
-
+import AdminPedidos from '../components/admin/AdminPedidos'
 
 function Admin() {
   // Estados generales
@@ -84,7 +84,7 @@ function Admin() {
 
         {/* Pestañas */}
         <div className="flex flex-wrap gap-3 mb-8">
-          {['productos', 'reservas', 'subastas', 'descuentos'].map((tab) => (
+          {['productos', 'reservas', 'subastas', 'pedidos', 'descuentos'].map((tab) => (
             <button
               key={tab}
               type="button"
@@ -127,6 +127,14 @@ function Admin() {
         {/* SECCIÓN SUBASTAS */}
         {seccion === 'subastas' && (
           <AdminSubastas
+            mostrarMensaje={mostrarMensaje}
+            pedirConfirmacion={pedirConfirmacion}
+          />
+        )}
+
+        {/* SECCIÓN DE PEDIDOS */}
+        {seccion === 'pedidos' && (
+          <AdminPedidos
             mostrarMensaje={mostrarMensaje}
             pedirConfirmacion={pedirConfirmacion}
           />
