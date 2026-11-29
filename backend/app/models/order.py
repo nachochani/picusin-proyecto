@@ -21,7 +21,7 @@ class OrderStatus(str, enum.Enum):
     pagado = "pagado"
     cancelado = "cancelado"
     enviado = "enviado"
-
+    entregado = "entregado"
 
 class Order(Base):
     __tablename__ = "orders"
