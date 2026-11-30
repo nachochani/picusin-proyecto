@@ -40,12 +40,12 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
   const [nuevaFechaFin, setNuevaFechaFin] = useState('')
   const formularioExtenderRef = useRef(null)
 
-  const obtenerAhoraArgentina = () =>
-    new Date(Date.now() - 3 * 60 * 60 * 1000)
+  const obtenerAhoraArgentina = (momento) =>
+    new Date(momento - 3 * 60 * 60 * 1000)
       .toISOString()
       .slice(0, 16)
 
-  const ahora = obtenerAhoraArgentina()
+  const ahora = obtenerAhoraArgentina(reloj)
 
   // Cargar únicamente productos aptos para subastar
   useEffect(() => {
@@ -119,7 +119,7 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
       return false
     }
 
-    if (fechaInicioSubasta < obtenerAhoraArgentina()) {
+    if (fechaInicioSubasta < obtenerAhoraArgentina(Date.now())) {
       mostrarMensaje(
         'La fecha y hora de inicio no pueden ser anteriores al momento actual',
         'error'

@@ -1,7 +1,8 @@
+
 import { useEffect, useState } from 'react'
 
 function useReloj() {
-  const [ahora, setAhora] = useState(Date.now())
+  const [ahora, setAhora] = useState(() => Date.now())
 
   useEffect(() => {
     const intervalo = setInterval(() => {

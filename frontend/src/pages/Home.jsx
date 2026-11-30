@@ -80,17 +80,6 @@ function Home() {
       maximumFractionDigits: 0
     }).format(Number(precio) || 0)
 
-  const diasRestantes = fecha => {
-    if (!fecha) return null
-
-    const diferencia = new Date(fecha).getTime() - Date.now()
-
-    if (diferencia <= 0) return 'Finaliza pronto'
-
-    const dias = Math.ceil(diferencia / (1000 * 60 * 60 * 24))
-
-    return dias === 1 ? 'Queda 1 día' : `Quedan ${dias} días`
-  }
 
   const irANovedades = () => {
     document.getElementById('novedades')?.scrollIntoView({
