@@ -69,10 +69,22 @@ function Login() {
 
         <Link
           to="/"
-          className="block text-center text-2xl font-bold mb-5"
-          style={{ color: '#FF4DB8' }}
+          className="flex flex-col items-center gap-3 mb-5"
         >
-          Picusín Mangas
+          <img
+            src="/images/picusin-logo.jpeg"
+            alt=""
+            width={96}
+            height={96}
+            className="h-24 w-24 rounded-full object-cover shadow-md"
+          />
+
+          <span
+            className="text-2xl font-bold text-center"
+            style={{ color: '#FF4DB8' }}
+          >
+            Picusín Mangas
+          </span>
         </Link>
 
         <h1 className="text-2xl font-bold text-center text-gray-800 mb-2">

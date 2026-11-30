@@ -231,13 +231,29 @@ function Navbar() {
       className="px-6 py-4 flex justify-between items-center shadow-md gap-4 flex-wrap"
     >
 
-      <h1
-        className="text-2xl font-bold cursor-pointer whitespace-nowrap"
-        style={{ color: '#FF4DB8' }}
+
+      <button
+        type="button"
         onClick={() => irA('/')}
+        className="flex items-center gap-3 cursor-pointer"
+        aria-label="Picusín Mangas - Inicio"
       >
-        Picusín Mangas
-      </h1>
+        <img
+          src="/images/picusin-logo.jpeg"
+          alt=""
+          className="h-16 w-16 rounded-full object-cover shrink-0 border-2 border-white shadow-md"
+          width={64}
+          height={64}
+        />
+
+        <span
+          className="text-xl sm:text-2xl font-bold whitespace-nowrap"
+          style={{ color: '#FF4DB8' }}
+        >
+          Picusín Mangas
+        </span>
+      </button>
+
 
       <div className="flex gap-4 items-center flex-wrap">
 

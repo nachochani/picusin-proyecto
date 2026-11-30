@@ -161,54 +161,21 @@ function Home() {
                 <span>✦ Subastas</span>
               </div>
             </div>
+            <div className="relative mx-auto flex w-full max-w-lg items-center justify-center">
 
-            <div className="relative mx-auto flex min-h-64 w-full max-w-lg items-center justify-center md:min-h-96">
-              <div className="absolute h-64 w-64 rounded-full bg-cyan-300/10 blur-3xl md:h-80 md:w-80" />
+              {/* Resplandor detrás del logo */}
+              <div className="absolute h-64 w-64 rounded-full bg-cyan-300/20 blur-3xl md:h-80 md:w-80" />
 
-              <div className="relative w-full rotate-[-3deg] rounded-3xl border border-white/10 bg-white/5 p-5 shadow-2xl backdrop-blur-sm sm:p-8">
-                <div className="absolute -right-3 -top-4 flex h-16 w-16 rotate-12 items-center justify-center rounded-2xl bg-pink-500 text-3xl shadow-lg">
-                  ✦
-                </div>
-
-                <p className="text-xs font-bold uppercase tracking-[0.35em] text-cyan-300">
-                  Tu mundo manga
-                </p>
-
-                <div className="my-6 grid grid-cols-2 gap-3">
-                  <div className="flex aspect-[3/4] flex-col justify-between rounded-xl border border-white/10 bg-gradient-to-br from-pink-500/80 to-rose-950 p-4">
-                    <span className="text-4xl">漫</span>
-                    <span className="text-lg font-black uppercase leading-tight">
-                      Manga
-                      <br />
-                      Collection
-                    </span>
-                  </div>
-
-                  <div className="mt-7 flex aspect-[3/4] flex-col justify-between rounded-xl border border-white/10 bg-gradient-to-br from-cyan-300 to-blue-950 p-4 text-slate-950">
-                    <span className="text-4xl">✧</span>
-                    <span className="text-lg font-black uppercase leading-tight">
-                      Find
-                      <br />
-                      Your Next
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className="font-black tracking-widest text-white">
-                      PICUSÍN
-                    </p>
-                    <p className="text-xs tracking-[0.4em] text-cyan-200">
-                      MANGA
-                    </p>
-                  </div>
-                  <span className="rounded-full border border-pink-400/50 px-3 py-1 text-xs font-semibold text-pink-300">
-                    Tu próxima lectura
-                  </span>
-                </div>
-              </div>
+              {/* Logo original */}
+              <img
+                src="/images/picusin-logo.jpeg"
+                alt="Logo de Picusín Mangas"
+                width={1000}
+                height={1000}
+                className="relative w-full max-w-[420px] rounded-3xl border border-white/10 shadow-2xl object-contain"
+              />
             </div>
+
           </div>
         </section>
 
