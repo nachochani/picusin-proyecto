@@ -5,7 +5,14 @@ from sqlalchemy.exc import IntegrityError
 
 from app.database import get_db
 from app.models.user import User
-from app.schemas.auth import RegistroUsuario, LoginUsuario
+from app.schemas.auth import (
+    RegistroUsuario,
+    LoginUsuario,
+    ActualizarPerfil,
+    CambiarPassword
+)
+
+from app.security import get_current_user
 
 from passlib.context import CryptContext
 from jose import jwt
@@ -154,3 +161,110 @@ def login(
         )
 
     return generar_token(usuario)
+
+
+# Serializar los datos personales del usuario
+def serializar_perfil(usuario: User):
+    return {
+        "id": usuario.id,
+        "nombre": usuario.nombre,
+        "apellido": usuario.apellido,
+        "email": usuario.email,
+        "es_admin": usuario.es_admin,
+        "creado_en": usuario.creado_en
+    }
+
+
+# Consultar perfil
+@router.get("/perfil")
+def obtener_perfil(
+    usuario: User = Depends(get_current_user)
+):
+    return serializar_perfil(usuario)
+
+
+# Actualizar datos personales
+@router.put("/perfil")
+def actualizar_perfil(
+    datos: ActualizarPerfil,
+    usuario: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    try:
+        usuario.nombre = datos.nombre
+        usuario.apellido = datos.apellido
+
+        db.commit()
+        db.refresh(usuario)
+
+        return {
+            "mensaje": "Perfil actualizado correctamente",
+            "usuario": serializar_perfil(usuario)
+        }
+
+    except Exception:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=500,
+            detail="No se pudo actualizar el perfil"
+        )
+
+
+# Cambiar contraseña
+@router.put("/perfil/password")
+def cambiar_password(
+    datos: CambiarPassword,
+    usuario: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    # Bloquear el registro durante el cambio de contraseña
+    usuario_actual = db.query(User).filter(
+        User.id == usuario.id
+    ).populate_existing().with_for_update().first()
+
+    if usuario_actual is None:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=404,
+            detail="Usuario no encontrado"
+        )
+
+    # Verificar la contraseña actual
+    try:
+        password_correcto = pwd_context.verify(
+            datos.password_actual,
+            usuario_actual.password
+        )
+
+    except (ValueError, TypeError):
+        password_correcto = False
+
+    if not password_correcto:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=400,
+            detail="La contraseña actual es incorrecta"
+        )
+
+    # Guardar la nueva contraseña encriptada
+    try:
+        usuario_actual.password = pwd_context.hash(
+            datos.password_nueva
+        )
+
+        db.commit()
+
+        return {
+            "mensaje": "Contraseña actualizada correctamente"
+        }
+
+    except Exception:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=500,
+            detail="No se pudo cambiar la contraseña"
+        )

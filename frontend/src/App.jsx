@@ -14,6 +14,7 @@ import MisPedidos from './pages/MisPedidos'
 import MisReservas from './pages/MisReservas'
 import MisSubastas from './pages/MisSubastas'
 import Novedades from './pages/Novedades'
+import MiPerfil from './pages/MiPerfil'
 
 function App() {
   return (
@@ -34,6 +35,7 @@ function App() {
           <Route path="/mis-reservas" element={<MisReservas />} />
           <Route path="/mis-subastas" element={<MisSubastas />} />
           <Route path="/novedades" element={<Novedades />} />
+          <Route path="/mi-perfil" element={<MiPerfil />} />
         </Routes>
       </BrowserRouter>
     </CartProvider>

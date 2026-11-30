@@ -1,4 +1,7 @@
 from fastapi import FastAPI
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.database import engine, Base
 from app.models import user, product, order, weekly_catalog, catalog_product, reservation, discount_code, auction, auction_bid, payment
@@ -32,6 +35,28 @@ async def lifespan(app: FastAPI):
     scheduler.shutdown()
 
 app = FastAPI(lifespan=lifespan)
+
+
+# Evitar exponer datos sensibles en errores de validación
+@app.exception_handler(RequestValidationError)
+async def manejar_error_validacion(
+    request: Request,
+    exc: RequestValidationError
+):
+    errores = []
+
+    for error in exc.errors():
+        errores.append({
+            "loc": error["loc"],
+            "msg": error["msg"],
+            "type": error["type"]
+        })
+
+    return JSONResponse(
+        status_code=422,
+        content={"detail": errores}
+    )
+
 
 app.add_middleware(
     CORSMiddleware,
