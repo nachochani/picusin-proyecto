@@ -5,7 +5,8 @@ from app.services.fecha_hora import (
     normalizar_fecha_argentina
 )
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import func
 
 from app.models.reservation import Reservation, EstadoReservation
 from app.models.order import Order, OrderItem, OrderStatus
@@ -21,12 +22,69 @@ import math
 router = APIRouter()
 
 
+
 @router.get("/subastas")
 def listar_subastas(db: Session = Depends(get_db)):
-    subastas = db.query(Auction).order_by(Auction.fecha_fin.asc()).all()
 
-    return [
-        {
+    # Contar las pujas de cada subasta
+    conteo_pujas = (
+        db.query(
+            Auction_bid.auction_id.label("auction_id"),
+            func.count(Auction_bid.id).label("cantidad_pujas")
+        )
+        .group_by(Auction_bid.auction_id)
+        .subquery()
+    )
+
+    # Consultar las subastas junto con sus pujas y pedidos
+    subastas = (
+        db.query(
+            Auction,
+            func.coalesce(
+                conteo_pujas.c.cantidad_pujas, 0
+            ).label("cantidad_pujas"),
+            Order.id.label("pedido_id")
+        )
+        .outerjoin(
+            conteo_pujas,
+            conteo_pujas.c.auction_id == Auction.id
+        )
+        .outerjoin(
+            Order,
+            Order.auction_id == Auction.id
+        )
+        .options(
+            joinedload(Auction.producto),
+            joinedload(Auction.ganador)
+        )
+        .order_by(Auction.fecha_fin.asc())
+        .all()
+    )
+
+    ahora = ahora_argentina()
+
+    resultado = []
+
+    for subasta, cantidad_pujas, pedido_id in subastas:
+
+        pendiente_finalizacion = (
+            subasta.estado == EstadoAuction.activa
+            and ahora >= subasta.fecha_fin
+        )
+
+        puede_eliminar = (
+            cantidad_pujas == 0
+            and subasta.ganador_id is None
+            and pedido_id is None
+            and not pendiente_finalizacion
+        )
+
+        puede_cancelar = (
+            subasta.estado == EstadoAuction.activa
+            and ahora < subasta.fecha_fin
+        )
+
+        resultado.append({
             "id": subasta.id,
             "product_id": subasta.product_id,
             "producto": subasta.producto.nombre,
@@ -42,9 +100,13 @@ def listar_subastas(db: Session = Depends(get_db)):
                 if subasta.ganador
                 else None
             ),
-        }
-        for subasta in subastas
-    ]
+            "cantidad_pujas": cantidad_pujas,
+            "puede_eliminar": puede_eliminar,
+            "puede_cancelar": puede_cancelar
+        })
+
+    return resultado
+
 
 
 @router.post("/subastas", dependencies=[Depends(get_current_admin)])

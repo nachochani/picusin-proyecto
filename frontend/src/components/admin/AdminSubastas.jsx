@@ -214,7 +214,23 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
     }
   }
 
-  // Eliminar subasta y sus pujas
+
+  // Cancelar subasta conservando su historial
+  const handleCancelarSubasta = async (id) => {
+    await api.put(`/api/subastas/${id}/cancelar`)
+    await cargarSubastas()
+
+    if (subastaAExtender?.id === id) {
+      setSubastaAExtender(null)
+      setNuevaFechaFin('')
+    }
+
+    setMostrarFormularioSubasta(false)
+
+    mostrarMensaje('Subasta cancelada correctamente')
+  }
+
+  // Eliminar subasta sin pujas ni operaciones asociadas
   const handleEliminarSubasta = async (id) => {
     await api.delete(`/api/subastas/${id}`)
     await cargarSubastas()
@@ -223,6 +239,8 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
       setSubastaAExtender(null)
       setNuevaFechaFin('')
     }
+
+    setMostrarFormularioSubasta(false)
 
     mostrarMensaje('Subasta eliminada correctamente')
   }
@@ -636,6 +654,7 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
               <th className="text-left px-4 py-3 text-white">Inicio</th>
               <th className="text-left px-4 py-3 text-white">Fin</th>
               <th className="text-left px-4 py-3 text-white">Estado</th>
+              <th className="text-left px-4 py-3 text-white">Pujas</th>
               <th className="text-left px-4 py-3 text-white">Ganador</th>
               <th className="text-left px-4 py-3 text-white">Acciones</th>
             </tr>
@@ -698,6 +717,17 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
                   </span>
                 </td>
                 <td className="px-4 py-3">
+                  <span
+                    className={`inline-block rounded-full px-3 py-1 text-sm font-semibold ${
+                      s.cantidad_pujas > 0
+                        ? 'bg-cyan-100 text-cyan-700'
+                        : 'bg-gray-100 text-gray-500'
+                    }`}
+                  >
+                    {s.cantidad_pujas ?? '—'}
+                  </span>
+                </td>                
+                <td className="px-4 py-3">
                   {s.estado === 'finalizada' ? (
                     s.ganador_id ? (
                       <span className="font-semibold text-green-700">
@@ -712,44 +742,96 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
                     <span className="text-gray-400">—</span>
                   )}
                 </td>
-
                 <td className="px-4 py-3">
                   <div className="flex flex-col items-start gap-2">
-                    {s.estado === 'activa' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSubastaAExtender(s)
-                          setNuevaFechaFin('')
-                          mostrarMensaje('')
 
-                          setTimeout(() => {
-                            formularioExtenderRef.current?.scrollIntoView({
-                              behavior: 'smooth',
-                              block: 'center',
+                    {/* Ver detalle de la subasta */}
+                    <a
+                      href={`/subasta/${s.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-2 rounded-lg text-sm font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors"
+                    >
+                      Ver detalle
+                    </a>
+
+                    {/* Extender y cancelar subastas vigentes */}
+                    {s.puede_cancelar === true &&
+                      ['programada', 'en_curso'].includes(
+                        obtenerEstadoSubasta(s, reloj)
+                      ) && (
+                        <>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSubastaAExtender(s)
+                              setNuevaFechaFin('')
+                              mostrarMensaje('')
+
+                              setTimeout(() => {
+                                formularioExtenderRef.current?.scrollIntoView({
+                                  behavior: 'smooth',
+                                  block: 'center'
+                                })
+                              }, 100)
+                            }}
+                            className="px-3 py-2 rounded-lg text-sm font-semibold bg-cyan-100 text-cyan-700 hover:bg-cyan-200 transition-colors"
+                          >
+                            Extender
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              pedirConfirmacion({
+                                titulo: 'Cancelar subasta',
+                                mensaje: `¿Seguro que querés cancelar la subasta #${s.id} de "${s.producto}"? El producto volverá a estar disponible y se conservará el historial de pujas.`,
+                                textoBoton: 'Sí, cancelar subasta',
+                                accion: () => handleCancelarSubasta(s.id)
+                              })
+                            }
+                            className="px-3 py-2 rounded-lg text-sm font-semibold bg-amber-100 text-amber-700 hover:bg-amber-200 transition-colors"
+                          >
+                            Cancelar
+                          </button>
+
+                        </>
+                      )}
+
+                    {/* Eliminar únicamente si el backend lo permite */}
+                    {s.puede_eliminar === true &&
+                      obtenerEstadoSubasta(s, reloj) !== 'finalizando' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            pedirConfirmacion({
+                              titulo: 'Eliminar subasta',
+                              mensaje: `¿Seguro que querés eliminar la subasta #${s.id} de "${s.producto}"? Esta acción es permanente y no se puede deshacer.`,
+                              textoBoton: 'Sí, eliminar subasta',
+                              accion: () => handleEliminarSubasta(s.id)
                             })
-                          }, 100)
-                        }}
-                        className="px-3 py-2 rounded-lg text-sm font-semibold bg-cyan-100 text-cyan-700 hover:bg-cyan-200 transition-colors"
-                      >
-                        Extender
-                      </button>
+                          }
+                          className="px-3 py-2 rounded-lg text-sm font-semibold bg-rose-100 text-rose-600 hover:bg-rose-200 transition-colors"
+                        >
+                          Eliminar
+                        </button>
+                      )}
+
+                    {/* Informar por qué no puede eliminarse */}
+                    {s.puede_eliminar === false &&
+                      s.cantidad_pujas > 0 && (
+                        <span className="text-xs text-gray-500 max-w-40">
+                          Historial de pujas protegido
+                        </span>
+                      )}
+
+                    {obtenerEstadoSubasta(s, reloj) === 'finalizando' && (
+                      <span className="text-xs text-gray-500">
+                        Procesando resultado...
+                      </span>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        pedirConfirmacion({
-                          titulo: 'Eliminar subasta',
-                          mensaje: `¿Seguro que querés eliminar la subasta #${s.id} de "${s.producto}"? También se eliminarán todas las pujas asociadas. Esta acción no se puede deshacer.`,
-                          textoBoton: 'Sí, eliminar subasta',
-                          accion: () => handleEliminarSubasta(s.id),
-                        })
-                      }
-                      className="px-3 py-2 rounded-lg text-sm font-semibold bg-rose-100 text-rose-600 hover:bg-rose-200 transition-colors"
-                    >
-                      Eliminar
-                    </button>
                   </div>
                 </td>
               </tr>
@@ -757,7 +839,7 @@ function AdminSubastas({ mostrarMensaje, pedirConfirmacion }) {
 
             {!cargandoSubastas && subastasFiltradas.length === 0 && (
               <tr>
-                <td colSpan="9" className="text-center px-4 py-8 text-gray-400">
+                <td colSpan="10" className="text-center px-4 py-8 text-gray-400">
                   {subastas.length === 0
                     ? 'No hay subastas para mostrar.'
                     : 'No se encontraron subastas con los filtros seleccionados.'}
