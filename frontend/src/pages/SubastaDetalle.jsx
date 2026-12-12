@@ -664,10 +664,6 @@ function SubastaDetalle() {
               <p className="text-xs text-gray-500 mt-2">
                 Pesos argentinos (ARS)
               </p>
-
-              <p className="text-xs text-gray-500 mt-2">
-                Pesos argentinos (ARS)
-              </p>
             </div>
 
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6">
