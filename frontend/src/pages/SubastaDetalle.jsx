@@ -13,6 +13,7 @@ import CuentaRegresiva, {
 
 import useConsultaPeriodica from '../hooks/useConsultaPeriodica'
 import useReloj from '../hooks/useReloj'
+import numeroALetras from '../utils/numeroALetras'
 
 function SubastaDetalle() {
   const { id } = useParams()
@@ -30,6 +31,7 @@ function SubastaDetalle() {
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState('')
   const [mensaje, setMensaje] = useState('')
+  const [pujaPendiente, setPujaPendiente] = useState(null)
 
   const pujaEnCurso = useRef(false)
 
@@ -42,45 +44,81 @@ function SubastaDetalle() {
 
   const formatoFecha = formatearFechaSubasta
 
-  const ofertar = async (e) => {
-    e.preventDefault()
-
-    if (pujaEnCurso.current) return
-
-    setError('')
-    setMensaje('')
-
+  const validarPuja = (valor) => {
     if (!localStorage.getItem('token')) {
-      setError('Tenés que iniciar sesión para realizar una puja.')
-      return
+      return 'Tenés que iniciar sesión para realizar una puja.'
     }
 
     if (
       !subasta ||
       obtenerEstadoSubasta(subasta) !== 'en_curso'
     ) {
-      setError('La subasta no está disponible para realizar pujas.')
-      return
+      return 'La subasta no está disponible para realizar pujas.'
     }
 
-    const valor = Number(monto)
-
     if (!Number.isFinite(valor) || valor <= 0) {
-      setError('Ingresá un importe válido.')
-      return
+      return 'Ingresá un importe válido.'
     }
 
     const minimo = Number(subasta.precio_actual) + 1000
 
     if (valor < minimo) {
-      setError(
-        `La puja mínima es de ${formatoPrecio(minimo)}.`
-      )
+      return `La puja mínima es de ${formatoPrecio(minimo)}.`
+    }
+
+    return ''
+  }
+
+  const ofertar = (e) => {
+    e.preventDefault()
+
+    if (pujaEnCurso.current || pujaPendiente !== null) return
+
+    setError('')
+    setMensaje('')
+
+    const valor = Number(monto)
+    const errorValidacion = validarPuja(valor)
+
+    if (errorValidacion) {
+      setError(errorValidacion)
+      return
+    }
+
+    setPujaPendiente({
+      subastaId: id,
+      producto: subasta.producto,
+      monto: valor
+    })
+  }
+
+  const cancelarPuja = () => {
+    if (pujaEnCurso.current) return
+
+    setPujaPendiente(null)
+  }
+
+  const confirmarPuja = async () => {
+    if (pujaEnCurso.current || !pujaPendiente) return
+
+    if (pujaPendiente.subastaId !== id) {
+      setPujaPendiente(null)
+      return
+    }
+
+    const valor = pujaPendiente.monto
+    const errorValidacion = validarPuja(valor)
+
+    if (errorValidacion) {
+      setError(errorValidacion)
+      setPujaPendiente(null)
       return
     }
 
     pujaEnCurso.current = true
     setEnviando(true)
+    setError('')
+    setMensaje('')
 
     try {
       await api.post(
@@ -109,6 +147,7 @@ function SubastaDetalle() {
       await cargarSubasta()
 
     } finally {
+      setPujaPendiente(null)
       pujaEnCurso.current = false
       setEnviando(false)
     }
@@ -379,7 +418,7 @@ function SubastaDetalle() {
                 step="0.01"
                 value={monto}
                 onChange={(e) => setMonto(e.target.value)}
-                disabled={enviando || !token}
+                disabled={enviando || !token || pujaPendiente !== null}
                 required
                 className="w-full max-w-md border border-gray-300 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-pink-300 disabled:bg-gray-100 disabled:cursor-not-allowed"
                 placeholder="Ingresá el monto de tu oferta"
@@ -390,6 +429,7 @@ function SubastaDetalle() {
                 disabled={
                   enviando ||
                   !token ||
+                  pujaPendiente !== null ||
                   estadoVisual !== 'en_curso'
                 }
                 className="block mt-4 px-6 py-3 rounded-full text-white font-semibold hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
@@ -571,6 +611,96 @@ function SubastaDetalle() {
           )}
         </section>
       </main>
+
+      {/* Modal de confirmación de puja */}
+      {pujaPendiente !== null && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/50 flex items-center justify-center p-4"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="titulo-confirmar-puja"
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-6"
+          >
+            <h2
+              id="titulo-confirmar-puja"
+              className="text-2xl font-bold text-gray-800 mb-3"
+            >
+              Confirmar puja
+            </h2>
+
+            <p className="text-gray-600 mb-4">
+              ¿Estás seguro de que querés realizar esta puja?
+            </p>
+
+            <p className="text-sm text-gray-500">
+              Producto
+            </p>
+
+            <p className="font-semibold text-gray-800 mb-4 break-words">
+              {pujaPendiente.producto}
+            </p>
+
+            <div
+              className="rounded-xl p-5 text-center mb-5"
+              style={{ backgroundColor: '#FFF0F9' }}
+            >
+              <p className="text-sm text-gray-600 mb-1">
+                Importe de tu puja
+              </p>
+
+              <p
+                className="text-3xl font-bold break-words"
+                style={{ color: '#FF4DB8' }}
+              >
+                {formatoPrecio(pujaPendiente.monto)}
+              </p>
+
+              <p className="text-base font-semibold text-gray-700 mt-2 break-words">
+                {numeroALetras(pujaPendiente.monto)}
+              </p>
+
+              <p className="text-xs text-gray-500 mt-2">
+                Pesos argentinos (ARS)
+              </p>
+
+              <p className="text-xs text-gray-500 mt-2">
+                Pesos argentinos (ARS)
+              </p>
+            </div>
+
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-6">
+              <p className="text-sm text-amber-800">
+                Si ganás la subasta, deberás realizar la compra
+                por el importe ofertado. Verificá que el monto
+                ingresado sea correcto antes de confirmar.
+              </p>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row gap-3">
+              <button
+                type="button"
+                onClick={cancelarPuja}
+                disabled={enviando}
+                className="flex-1 border border-gray-300 rounded-full px-4 py-3 font-semibold text-gray-600 hover:bg-gray-100 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+
+              <button
+                type="button"
+                onClick={confirmarPuja}
+                disabled={enviando}
+                className="flex-1 rounded-full px-4 py-3 font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                style={{ backgroundColor: '#FF4DB8' }}
+              >
+                {enviando ? 'Enviando...' : 'Confirmar puja'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
